@@ -105,6 +105,20 @@ def show_status(workspace, state):
         print("Учебный маршрут технически завершён. Проверьте объяснения по критериям карточек самостоятельно или с наставником.")
 
 
+def prepare_assignments(workspace):
+    """Подготовить отдельные ответы к главе, сохраняя базовый маршрут и предыдущую работу."""
+    load_state(workspace)
+    destination = workspace / "answers" / "assignments.md"
+    if not destination.exists():
+        template = HERE / "templates" / "assignments.md"
+        destination.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+        journal(workspace, "assignments_prepared", template_sha256=sha(template))
+    print(f"Задания главы: {HERE / 'assignments.md'}")
+    print(f"Ваши ответы: {destination}")
+    print("Эти задания разбираются по критериям; программа не выставляет им оценку и не меняет три базовых шага.")
+    return 0
+
+
 def start(workspace):
     if (workspace / "state.json").exists():
         show_status(workspace, load_state(workspace))
@@ -118,6 +132,7 @@ def start(workspace):
     state = {"version": 1, "started_at": now(), "fingerprints": fingerprints(), "completed": []}
     write_json(workspace / "state.json", state)
     journal(workspace, "started", data=state["fingerprints"])
+    prepare_assignments(workspace)
     print("Начинаем практикум. Все организации, заявки и профили в data/ — условные учебные данные.")
     print(f"Исходная заявка: {DATA / 'case.json'}. Не заполняйте неизвестное догадкой.")
     show_status(workspace, state)
@@ -190,11 +205,19 @@ def report(workspace):
         "attempts": [record for record in (json.loads(line) for line in
             (workspace / "journal.jsonl").read_text(encoding="utf-8").splitlines()) if record["event"] == "checked"],
         "searches": context["searches"], "checks": state["completed"]}
+    assignment_file = workspace / "answers" / "assignments.md"
+    payload["additional_assignments"] = {"status": "not_automatically_assessed", "present": assignment_file.is_file()}
+    if assignment_file.is_file():
+        payload["additional_assignments"].update({"path": "answers/assignments.md",
+            "sha256": sha(assignment_file), "text": assignment_file.read_text(encoding="utf-8-sig")})
     write_json(workspace / "reports" / "report.json", payload)
     lines = ["# Отчёт учебного практикума", "", f"Структурно проверено: {done}/3.", "",
         payload["notice"], "", "## Что сохранено", "",
         "- Ответы читателя — `../answers/`.", "- Выдачи с исходными запросами и паспортом набора — `../sources/`.",
         "- Даты, попытки и контрольные суммы — `../journal.jsonl`.", "- Полный отчёт — `report.json`.", "",
+        "## Задания главы", "",
+        "Расширенные ответы — `../answers/assignments.md`, если файл подготовлен командой assignments.",
+        "Их текущий текст включён в report.json; автоматическая оценка этим заданиям не выставляется.", "",
         "## Содержательная самопроверка", "",
         "- Объясните, почему выбранные вопросы снимают неопределённость постановки.",
         "- Покажите строки профиля, подтверждающие рекомендацию, и ограничение вывода.",
@@ -271,7 +294,7 @@ def reader_risk_cases():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Практикум: постановка → адресат → риск. Python 3.10+, без зависимостей.")
-    parser.add_argument("command", choices=("start", "status", "search", "check", "report", "demo", "doctor"))
+    parser.add_argument("command", choices=("start", "status", "search", "check", "report", "assignments", "demo", "doctor"))
     parser.add_argument("--workspace", type=Path, default=DEFAULT_WORKSPACE, help="Отдельная папка ответов; для нового прохождения выберите новую папку.")
     parser.add_argument("--query", default="")
     parser.add_argument("--method", choices=("any", "interviews", "survey", "analytics"), default="any")
@@ -296,6 +319,8 @@ def main(argv=None):
             return check(workspace)
         if args.command == "report":
             return report(workspace)
+        if args.command == "assignments":
+            return prepare_assignments(workspace)
         show_status(workspace, load_state(workspace))
         return 0
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:

@@ -42,6 +42,37 @@ class LessonWorkflowTests(unittest.TestCase):
         self.assertEqual(self.run_cli("start"), 0)
         self.assertEqual(lesson.read_json(path), {"my_work": "keep"})
 
+    def test_assignments_template_is_created_and_never_overwrites_reader_work(self):
+        self.assertEqual(self.run_cli("start"), 0)
+        path = self.workspace / "answers" / "assignments.md"
+        self.assertTrue(path.is_file())
+        path.write_text("Мой самостоятельный разбор", encoding="utf-8")
+        self.assertEqual(self.run_cli("assignments"), 0)
+        self.assertEqual(path.read_text(encoding="utf-8"), "Мой самостоятельный разбор")
+
+    def test_additional_answers_are_preserved_without_claiming_assessment(self):
+        self.run_cli("start")
+        path = self.workspace / "answers" / "assignments.md"
+        path.write_text("# Ответ\nМоё обоснование решения.", encoding="utf-8")
+        self.assertEqual(self.run_cli("report"), 0)
+        report = lesson.read_json(self.workspace / "reports" / "report.json")
+        self.assertEqual(report["completed_steps"], 0)
+        self.assertEqual(report["additional_assignments"]["status"], "not_automatically_assessed")
+        self.assertEqual(report["additional_assignments"]["text"], path.read_text(encoding="utf-8"))
+        self.assertEqual(report["additional_assignments"]["sha256"], lesson.sha(path))
+        self.assertFalse(report["meaning_validated"])
+
+    def test_old_workspace_without_supplement_remains_valid(self):
+        self.run_cli("start")
+        path = self.workspace / "answers" / "assignments.md"
+        path.unlink()  # Simulate a workspace created before the new optional supplement.
+        self.assertEqual(self.run_cli("status"), 0)
+        self.assertEqual(self.run_cli("report"), 0)
+        report = lesson.read_json(self.workspace / "reports" / "report.json")
+        self.assertFalse(report["additional_assignments"]["present"])
+        self.assertEqual(self.run_cli("assignments"), 0)
+        self.assertTrue(path.is_file())
+
     def test_empty_answer_cannot_advance_and_search_is_blocked(self):
         self.assertEqual(self.run_cli("start"), 0)
         self.assertEqual(self.run_cli("check"), 2)
