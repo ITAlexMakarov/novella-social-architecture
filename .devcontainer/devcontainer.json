@@ -1,0 +1,6 @@
+{
+  "name": "Новелла — учебный практикум",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12-bookworm",
+  "remoteUser": "vscode",
+  "postCreateCommand": "python examples/practicum/lesson.py doctor"
+}
